@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Owner Admin Panel - 👑</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getDatabase, ref, set, push, onValue, remove, update } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyALUQN4sHYFf7oOdXZde6ieYtLT8hU0_m4",
+            authDomain: "my-super-store-dd413.firebaseapp.com",
+            databaseURL: "https://my-super-store-dd413-default-rtdb.firebaseio.com",
+            projectId: "my-super-store-dd413",
+            storageBucket: "my-super-store-dd413.firebaseapp.com",
+            messagingSenderId: "904344026027",
+            appId: "1:904344026027:web:38a451874e1871318029d5"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+
+        let totalRevenue = 0, cachedOrders = [];
+        let currentOrderFilter = 'all', searchQuery = '';
+        let convertedImageBase64 = "", salesChart = null;
+
+        window.processImageFile = function(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                convertedImageBase64 = e.target.result;
+                document.getElementById('img-preview').src = convertedImageBase64;
+                document.getElementById('img-preview').style.display = "block";
+            };
+            reader.readAsDataURL(file);
+        };
+
+        window.addNewProduct = function() {
+            const name = document.getElementById('p-name').value.trim();
+            const price = parseFloat(document.getElementById('p-price').value);
+            const stock = parseInt(document.getElementById('p-stock').value) || 0;
+            const desc = document.getElementById('p-desc').value.trim();
+            const category = document.getElementById('p-category').value;
+            const isPreOrder = document.getElementById('p-preorder').checked;
+
+            if (!name || isNaN(price) || !convertedImageBase64) {
+                alert("🚨 برجاء ملء كافة البيانات واختيار صورة المنتج!");
+                return;
+            }
+
+            const newProductRef = push(ref(db, 'products'));
+            set(newProductRef, {
+                id: newProductRef.key, name, price, img: convertedImageBase64, desc, isPreOrder, stock, category
+            }).then(() => {
+                alert("✅ تم نشر المنتج بنجاح!");
+                document.getElementById('p-name').value = ''; document.getElementById('p-price').value = '';
+                document.getElementById('p-desc').value = ''; document.getElementById('img-preview').style.display = "none";
+                convertedImageBase64 = "";
+            });
+        };
+
+        window.deleteProduct = function(id) { if(confirm("هل أنت متأكد من حذف المنتج؟")) remove(ref(db, 'products/' + id)); };
+        window.updateOrderStatus = function(orderId, newStatus) { if(newStatus) update(ref(db, 'orders/' + orderId), { status: newStatus }); };
+        window.deleteOrder = function(orderId) { if(confirm("هل تريد مسح هذا الطلب؟")) remove(ref(db, 'orders/' + orderId)); };
+        window.deleteAbandon = function(id) { if(confirm("هل تريد مسح السلة المتروكة؟")) remove(ref(db, 'abandoned_carts/' + id)); };
+        window.deleteWaitlist = function(id) { if(confirm("هل تريد مسح هذا العميل من الانتظار؟")) remove(ref(db, 'waitlists/' + id)); };
+
+        window.createPromoCode = function() {
+            const code = document.getElementById('promo-code-input').value.trim().toUpperCase();
+            const discount = parseFloat(document.getElementById('promo-discount-input').value);
+            if(!code || isNaN(discount)) return alert("أدخل بيانات الكوبون كاملة");
+            set(ref(db, 'promo_codes/' + code), { code, discount }).then(() => {
+                alert(`✅ تم تفعيل كود الخصم: ${code}`);
+                document.getElementById('promo-code-input').value = '';
+                document.getElementById('promo-discount-input').value = '';
+            });
+        };
+
+        window.searchOrders = function(val) { searchQuery = val.toLowerCase(); renderOrdersCards(); };
+        window.filterOrders = function(statusType) {
+            currentOrderFilter = statusType;
+            document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active'));
+            if(event) event.target.classList.add('active');
+            renderOrdersCards();
+        };
+
+        window.exportOrdersToCSV = function() {
+            let csvContent = "\uFEFF"; 
+            csvContent += "المنتج,العميل,رقم الهاتف,العنوان,الحالة,التاريخ\n";
+            cachedOrders.forEach(o => {
+                csvContent += `"${o.productName}","${o.buyerName}","${o.buyerPhone}","${o.buyerAddress || ''}","${o.status}","${o.date}"\n`;
+            });
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.setAttribute("download", "طلبات_الشحن.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        };
+
+        window.printInvoice = function(id, name, phone, address, product, price, date) {
+            document.getElementById('inv-name').innerText = name;
+            document.getElementById('inv-phone').innerText = phone;
+            document.getElementById('inv-address').innerText = address || 'غير محدد';
+            document.getElementById('inv-product').innerText = product;
+            document.getElementById('inv-price').innerText = price + " ج.م";
+            document.getElementById('inv-date').innerText = date;
+            const qrDiv = document.getElementById("inv-qrcode");
+            qrDiv.innerHTML = "";
+            new QRCode(qrDiv, { text: `Order:${id}\nClient:${name}\nTotal:${price}`, width: 90, height: 90 });
+            window.print();
+        };
+
+        window.checkPassword = function() {
+            const passInput = document.getElementById('pass-input').value;
+            if (passInput === "1913") {
+                document.getElementById('lock-screen').style.display = 'none';
+                document.getElementById('admin-content').style.display = 'block';
+                initChart(); 
+                listenToCloudData();
+            } else { 
+                alert("❌ رمز الدخول غير صحيح! حاول مجدداً."); 
+            }
+        };
+
+        function initChart() {
+            const ctx = document.getElementById('analyticsChart').getContext('2d');
+            salesChart = new Chart(ctx, {
+                type: 'bar',
+                data: { labels: ['إجمالي الطلبات', 'تم التسليم'], datasets: [{ label: 'مؤشر المبيعات والطلبات', data: [0, 0], backgroundColor: ['#3b82f6', '#22c55e'] }] },
+                options: { responsive: true, scales: { y: { beginAtZero: true } } }
+            });
+        }
+
+        function listenToCloudData() {
+            onValue(ref(db, 'products'), (snapshot) => {
+                const data = snapshot.val(); let count = 0, html = '';
+                for (let key in data) {
+                    count++; const p = data[key];
+                    html += `
+                        <div class="product-card">
+                            <img class="product-img" src="${p.img}">
+                            <div class="product-info">
+                                <div class="product-title">${p.name} <br><span style="font-size:11px; color:orange;">(فئة: ${p.category || 'عام'} | مخزن: ${p.stock || 0})</span></div>
+                                <div class="product-price">${p.price} ج.م</div>
+                                <button class="btn btn-danger" style="padding:4px; font-size:12px;" onclick="deleteProduct('${p.id}')">حذف ❌</button>
+                            </div>
+                        </div>`;
+                }
+                document.getElementById('stats-products-count').innerText = count;
+                document.getElementById('admin-products-list').innerHTML = html || '<p>المتجر فارغ</p>';
+            });
+
+            onValue(ref(db, 'orders'), (snapshot) => {
+                const data = snapshot.val(); cachedOrders = []; totalRevenue = 0; let doneCount = 0;
+                if (data) {
+                    const keys = Object.keys(data);
+                    keys.forEach(key => {
+                        const o = data[key]; cachedOrders.push(o);
+                        if(o.status && o.status.includes('تم التسليم')) { totalRevenue += (parseFloat(o.productPrice) || 0); doneCount++; }
+                    });
+                    cachedOrders.reverse();
+                }
+                document.getElementById('stats-orders-count').innerText = cachedOrders.length;
+                document.getElementById('stats-revenue').innerText = `${totalRevenue} ج.م`;
+                if(salesChart) { salesChart.data.datasets[0].data = [cachedOrders.length, doneCount]; salesChart.update(); }
+                renderOrdersCards();
+            });
+
+            onValue(ref(db, 'abandoned_carts'), (snapshot) => {
+                const data = snapshot.val(); let html = '';
+                if(data) {
+                    for(let key in data) {
+                        const c = data[key];
+                        const waMsg = encodeURIComponent(`أهلاً يا فندم، لاحظنا إنك كنت بتطلب منتج (${c.productName}) وما كملتش طلبك، هل واجهتك مشكلة؟`);
+                        html += `
+                            <div class="abandon-card">
+                                📢 <b>${c.buyerName}</b> كان هيشتري [ ${c.productName} ] موبايل: ${c.buyerPhone}
+                                <div style="margin-top:5px; display:flex; gap:5px;">
+                                    <a href="https://wa.me/${c.buyerPhone}?text=${waMsg}" target="_blank" class="btn-action btn-copy-opt" style="text-decoration:none; font-size:11px;">💬 تذكير واتساب</a>
+                                    <button onclick="deleteAbandon('${key}')" class="btn-action btn-delete-opt" style="font-size:11px; padding:2px 6px;">🗑️</button>
+                                </div>
+                            </div>`;
+                    }
+                }
+                document.getElementById('abandoned-list').innerHTML = html || '<p style="color:var(--text-muted); font-size:13px;">لا توجد سلات متروكة حالياً</p>';
+            });
+
+            onValue(ref(db, 'waitlists'), (snapshot) => {
+                const data = snapshot.val(); let html = '';
+                if(data) {
+                    for(let key in data) {
+                        const w = data[key];
+                        const waMsg = encodeURIComponent(`يا فندم بشرى سارة! منتج (${w.productName}) توفر تاني في المخزن حالياً وتقدر تطلبه!`);
+                        html += `
+                            <div class="abandon-card" style="border-color: var(--accent-color); background: rgba(59,130,246,0.05)">
+                                ⏳ <b>${w.buyerName}</b> مستني منتج: [ ${w.productName} ] - هاتف: ${w.buyerPhone}
+                                <div style="margin-top:5px; display:flex; gap:5px;">
+                                    <a href="https://wa.me/${w.buyerPhone}?text=${waMsg}" target="_blank" class="btn-action btn-copy-opt" style="text-decoration:none; font-size:11px; background:var(--accent-color);">💬 إبلاغ بالتوفر</a>
+                                    <button onclick="deleteWaitlist('${key}')" class="btn-action btn-delete-opt" style="font-size:11px; padding:2px 6px;">🗑️</button>
+                                </div>
+                            </div>`;
+                    }
+                }
+                document.getElementById('waitlist-list').innerHTML = html || '<p style="color:var(--text-muted); font-size:13px;">لا توجد طلبات انتظار حالياً</p>';
+            });
+
+            onValue(ref(db, 'promo_codes'), (snapshot) => {
+                const data = snapshot.val(); let html = '';
+                for(let key in data) { html += `<span class="promo-tag">🎟️ ${data[key].code} (${data[key].discount}%)</span> `; }
+                document.getElementById('active-promos').innerHTML = html || 'لا توجد أكواد نشطة';
+            });
+        }
+
+        function renderOrdersCards() {
+            let html = '';
+            let filtered = cachedOrders.filter(o => {
+                const matchesSearch = o.buyerName.toLowerCase().includes(searchQuery) || o.buyerPhone.includes(searchQuery);
+                if (currentOrderFilter === 'new') return matchesSearch && o.status.includes('جديد');
+                if (currentOrderFilter === 'shipping') return matchesSearch && o.status.includes('قيد التوصيل');
+                if (currentOrderFilter === 'done') return matchesSearch && o.status.includes('تم التسليم');
+                return matchesSearch;
+            });
+
+            filtered.forEach(o => {
+                let sClass = o.status.includes('التوصيل') ? 'status-shipping' : o.status.includes('التسليم') ? 'status-done' : 'status-new';
+                html += `
+                    <div class="order-card">
+                        <div class="order-header">
+                            <span class="order-product-tag">📦 ${o.productName}</span>
+                            <span class="order-status-badge ${sClass}">${o.status}</span>
+                        </div>
+                        <div class="order-body">
+                            <p>👤 <b>العميل:</b> ${o.buyerName}</p>
+                            <p>📞 <b>الهاتف:</b> <a href="tel:${o.buyerPhone}" style="color:var(--accent-color);">${o.buyerPhone}</a></p>
+                            <p>📍 <b>العنوان:</b> ${o.buyerAddress || 'غير محدد'}</p>
+                            <p style="font-size:12px; color:var(--text-muted);">🕒 ${o.date || ''}</p>
+                        </div>
+                        <div class="order-actions">
+                            <select onchange="updateOrderStatus('${o.id}', this.value)" class="form-control" style="margin:0; padding:6px; flex:1; font-size:12px;">
+                                <option value="">الحالة ⚙️</option>
+                                <option value="🚚 قيد التوصيل">🚚 قيد التوصيل</option>
+                                <option value="✅ تم التسليم">✅ تم التسليم</option>
+                            </select>
+                            <button class="btn-action btn-copy-opt" onclick="printInvoice('${o.id}','${o.buyerName}','${o.buyerPhone}','${o.buyerAddress}','${o.productName}','${o.productPrice}','${o.date}')">🖨️ فاتورة</button>
+                            <button class="btn-action btn-delete-opt" onclick="deleteOrder('${o.id}')">🗑️</button>
+                        </div>
+                    </div>`;
+            });
+            document.getElementById('admin-orders-grid').innerHTML = html || '<p style="text-align:center; padding:20px;">لا توجد نتائج</p>';
+        }
+    </script>
+
+    <style>
+        :root { --bg-color: #0f172a; --card-bg: #1e293b; --accent-color: #3b82f6; --text-color: #f8fafc; --text-muted: #94a3b8; --danger-color: #ef4444; --success-color: #22c55e; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+        body { background-color: var(--bg-color); color: var(--text-color); padding-bottom: 50px; }
+        
+        /* شاشة القفل المحمية والظاهرة دائماً بشكل صحيح */
+        #lock-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: #0f172a; display: flex; justify-content: center; align-items: center; z-index: 99999; }
+        .lock-box { background: #1e293b; padding: 35px 20px; border-radius: 14px; text-align: center; width: 85%; max-width: 380px; border: 2px solid #3b82f6; box-shadow: 0 12px 30px rgba(0,0,0,0.6); color: #f8fafc; }
+        .lock-box h2 { margin-bottom: 12px; font-size: 20px; color: #f8fafc; }
+        .lock-box p { color: #94a3b8; font-size: 13px; margin-bottom: 20px; line-height: 1.4; }
+        
+        #admin-content { display: none; }
+        nav { background: var(--card-bg); padding: 15px 20px; border-bottom: 2px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+        .container { max-width: 1100px; margin: 20px auto; padding: 0 15px; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 25px; }
+        .stat-card { background: var(--card-bg); border: 1px solid #334155; padding: 15px; border-radius: 12px; text-align: center; }
+        .admin-section { background: var(--card-bg); padding: 20px; border-radius: 12px; margin-bottom: 25px; border: 1px solid #334155; }
+        .admin-section h3 { margin-bottom: 15px; border-right: 4px solid var(--accent-color); padding-right: 10px; font-size: 17px; }
+        .filter-container { display: flex; gap: 8px; margin: 15px 0; overflow-x: auto; }
+        .filter-btn { background:#334155; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:12px; font-weight:bold; }
+        .filter-btn.active { background: var(--accent-color); }
+        .form-control { width: 100%; padding: 12px; background: #334155; border: 1px solid #475569; border-radius: 6px; color: white; margin-bottom: 15px; font-size: 14px; }
+        .btn { width: 100%; padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; }
+        .btn-success { background: var(--success-color); color: white; }
+        .btn-danger { background: var(--danger-color); color: white; }
+        .orders-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 15px; }
+        .order-card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; }
+        .order-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dashed #334155; padding-bottom: 8px; }
+        .order-status-badge { padding: 3px 8px; border-radius: 15px; font-size: 11px; font-weight: bold; }
+        .status-new { background: rgba(59,130,246,0.2); color: #60a5fa; }
+        .status-shipping { background: rgba(245,158,11,0.2); color: #fbbf24; }
+        .status-done { background: rgba(34,197,94,0.2); color: #4ade80; }
+        .order-body { font-size: 13px; margin: 10px 0; line-height: 1.5; }
+        .order-actions { display: flex; gap: 5px; align-items: center; }
+        .btn-action { padding: 6px 10px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 12px; }
+        .btn-copy-opt { background: #475569; color: white; }
+        .btn-delete-opt { background: rgba(239,68,68,0.2); color: #f87171; }
+        .products-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+        .product-card { background: #1e293b; border-radius: 8px; overflow: hidden; border: 1px solid #334155; }
+        .product-img { width: 100%; height: 100px; object-fit: cover; }
+        .product-info { padding: 8px; }
+        .product-title { font-size: 13px; font-weight: bold; }
+        .product-price { color: var(--success-color); font-size: 12px; font-weight: bold; margin: 4px 0; }
+        .abandon-card { background: rgba(239,68,68,0.05); border: 1px solid rgba(239,68,68,0.2); border-radius: 8px; padding: 10px; margin-bottom: 8px; font-size: 13px; }
+        .promo-tag { background: rgba(168,85,247,0.2); color: #c084fc; border: 1px solid #a855f7; padding: 3px 8px; border-radius: 6px; display: inline-block; margin: 3px; font-size: 12px; }
+  
