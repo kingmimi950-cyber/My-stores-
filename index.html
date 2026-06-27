@@ -3,274 +3,256 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>المتجر الإلكتروني الاحترافي 🛒</title>
-    <!-- Firebase SDK -->
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getDatabase, ref, push, set, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
-
-        const firebaseConfig = {
-            apiKey: "AIzaSyALUQN4sHYFf7oOdXZde6ieYtLT8hU0_m4",
-            authDomain: "my-super-store-dd413.firebaseapp.com",
-            databaseURL: "https://my-super-store-dd413-default-rtdb.firebaseio.com",
-            projectId: "my-super-store-dd413",
-            storageBucket: "my-super-store-dd413.firebaseapp.com",
-            messagingSenderId: "904344026027",
-            appId: "1:904344026027:web:38a451874e1871318029d5"
-        };
-
-        const app = initializeApp(firebaseConfig);
-        const db = getDatabase(app);
-
-        let allProducts = [];
-        let currentSelectedProductName = null;
-        let currentSelectedProductPrice = 0;
-        let isSubmitting = false;
-        let currentCategory = 'all';
-
-        onValue(ref(db, 'products'), (snapshot) => {
-            const data = snapshot.val();
-            allProducts = [];
-            for (let key in data) {
-                allProducts.push(data[key]);
-            }
-            filterByCategory(currentCategory);
-        });
-
-        window.filterByCategory = function(category) {
-            currentCategory = category;
-            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-            event?.target?.classList.add('active') || document.querySelector(`[onclick="filterByCategory('${category}')"]`)?.classList.add('active');
-
-            let filtered = allProducts;
-            if (category === 'preorder') {
-                filtered = allProducts.filter(p => p.isPreOrder === true);
-            } else if (category === 'normal') {
-                filtered = allProducts.filter(p => !p.isPreOrder);
-            }
-            renderProducts(filtered);
-        };
-
-        function renderProducts(products) {
-            const container = document.getElementById('customer-products');
-            if (products.length === 0) {
-                container.innerHTML = `<p style="color:var(--text-muted); grid-column:1/-1; text-align:center; padding:40px;">لا توجد منتجات في هذا القسم حالياً! ✨</p>`;
-                return;
-            }
-            
-            let html = '';
-            products.forEach(p => {
-                const whatsappMessage = encodeURIComponent(`أهلاً يا كينج، كنت حابب أستفسر عن منتج: (${p.name}) المتاح في المتجر ✨`);
-                const whatsappLink = `https://wa.me/201501012171?text=${whatsappMessage}`;
-                
-                const isPreOrder = p.isPreOrder === true;
-                const buyBtnText = isPreOrder ? "حجز مسبق 📅" : "طلب الآن 🛒";
-                const buyBtnClass = isPreOrder ? "btn-preorder" : "btn-primary";
-
-                html += `
-                    <div class="product-card">
-                        <div class="countdown-badge" id="timer-${p.id}">🔥 عرض لفترة محدودة</div>
-                        <img class="product-img" src="${p.img}" alt="${p.name}">
-                        <div class="product-info">
-                            <div class="product-title">${p.name}</div>
-                            <div class="product-price">${p.price} جنيه مصري</div>
-                            
-                            <div class="rating-stars" onclick="alert('شكراً لتقييمك! ⭐')">
-                                ⭐⭐⭐⭐⭐ <span style="font-size:12px; color:var(--text-muted);">(5/5)</span>
-                            </div>
-                            
-                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-bottom: 8px;">
-                                <button class="btn btn-info" onclick="openDetailsModal('${p.name}', '${p.price}', '${p.desc || 'لا يوجد وصف متاح لهذا المنتج حالياً.'}')">🔎 تفاصيل</button>
-                                <button class="btn btn-share" onclick="shareProduct('${p.name}')">🔗 مشاركة</button>
-                            </div>
-
-                            <div style="display: flex; gap: 8px;">
-                                <button class="btn ${buyBtnClass}" style="flex: 2;" onclick="openBuyModal('${p.id}', '${p.name}', '${p.price}')">${buyBtnText}</button>
-                                <a href="${whatsappLink}" target="_blank" class="btn btn-whatsapp" style="flex: 1; text-align: center; text-decoration: none;">💬 استفسار</a>
-                            </div>
-                        </div>
-                    </div>
-                `;
-                setTimeout(() => startCountdown(`timer-${p.id}`), 100);
-            });
-            container.innerHTML = html;
-        }
-
-        function startCountdown(elementId) {
-            let totalSeconds = 14400 + Math.floor(Math.random() * 7200); 
-            const element = document.getElementById(elementId);
-            if (!element) return;
-            const interval = setInterval(() => {
-                let hrs = Math.floor(totalSeconds / 3600);
-                let mins = Math.floor((totalSeconds % 3600) / 60);
-                let secs = totalSeconds % 60;
-                element.innerText = `⏳ ينتهي العرض: ${hrs}:${mins}:${secs}`;
-                totalSeconds--;
-                if(totalSeconds < 0) clearInterval(interval);
-            }, 1000);
-        }
-
-        window.searchProducts = function(query) {
-            const filtered = allProducts.filter(p => p.name.toLowerCase().includes(query.toLowerCase()));
-            renderProducts(filtered);
-        };
-
-        window.toggleTheme = function() {
-            const body = document.body;
-            if(body.getAttribute('data-theme') === 'light') {
-                body.removeAttribute('data-theme');
-                document.getElementById('theme-btn').innerText = '☀️ الوضع الفاتح';
-            } else {
-                body.setAttribute('data-theme', 'light');
-                document.getElementById('theme-btn').innerText = '🌙 الوضع الداكن';
-            }
-        };
-
-        window.openDetailsModal = function(name, price, desc) {
-            document.getElementById('details-title').innerText = name;
-            document.getElementById('details-price').innerText = `السعر: ${price} ج.م`;
-            document.getElementById('details-desc').innerText = desc;
-            document.getElementById('details-modal').style.display = 'flex';
-        };
-
-        window.closeDetailsModal = function() {
-            document.getElementById('details-modal').style.display = 'none';
-        };
-
-        window.shareProduct = function(name) {
-            const shareText = `شوف المنتج ده في متجرنا: ${name} 🔥`;
-            if (navigator.share) {
-                navigator.share({ title: name, text: shareText, url: window.location.href });
-            } else {
-                navigator.clipboard.writeText(`${shareText} - ${window.location.href}`);
-                alert("📋 تم نسخ الرابط بنجاح!");
-            }
-        };
-
-        window.openBuyModal = function(id, name, price) {
-            currentSelectedProductName = name;
-            currentSelectedProductPrice = price;
-            document.getElementById('modal-product-title').innerText = `تأكيد طلب: ${name}`;
-            document.getElementById('buy-modal').style.display = 'flex';
-        };
-
-        window.closeModal = function() {
-            document.getElementById('buy-modal').style.display = 'none';
-            document.getElementById('buyer-name').value = '';
-            document.getElementById('buyer-phone').value = '';
-            document.getElementById('buyer-address').value = '';
-        };
-
-        window.submitOrder = function() {
-            if (isSubmitting) return;
-
-            const name = document.getElementById('buyer-name').value.trim();
-            const phone = document.getElementById('buyer-phone').value.trim();
-            const address = document.getElementById('buyer-address').value.trim();
-
-            if (!name || !phone || !address) {
-                alert("🚨 برجاء كتابة الاسم، الهاتف، والعنوان بالتفصيل!");
-                return;
-            }
-
-            isSubmitting = true;
-            document.getElementById('submit-order-btn').innerText = "جاري إرسال الطلب...";
-
-            const ordersRef = ref(db, 'orders');
-            const newOrderRef = push(ordersRef);
-
-            set(newOrderRef, {
-                id: newOrderRef.key,
-                productName: currentSelectedProductName,
-                productPrice: parseFloat(currentSelectedProductPrice),
-                buyerName: name,
-                buyerPhone: phone,
-                buyerAddress: address,
-                status: "جديد ✉️",
-                note: "",
-                date: new Date().toLocaleString('ar-EG')
-            }).then(() => {
-                alert("🎉 تم إرسال طلبك بنجاح!");
-                closeModal();
-            }).catch(err => alert("عطل في السيرفر: " + err.message))
-            .finally(() => {
-                isSubmitting = false;
-                document.getElementById('submit-order-btn').innerText = "تأكيد الشراء";
-            });
-        };
-    </script>
-
+    <title>متجر كينج مصر الشامل</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         :root {
-            --bg-color: #0f172a; --card-bg: #1e293b; --accent-color: #3b82f6; --text-color: #f8fafc; --text-muted: #94a3b8; --success-color: #22c55e; --border-color: #334155;
+            --bg: #0f172a;
+            --card: #1e293b;
+            --text: #f8fafc;
+            --accent: #38bdf8;
+            --green: #10b981;
+            --red: #ef4444;
         }
-        [data-theme="light"] {
-            --bg-color: #f1f5f9; --card-bg: #ffffff; --accent-color: #2563eb; --text-color: #0f172a; --text-muted: #64748b; --border-color: #cbd5e1;
-        }
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; transition: background 0.3s, color 0.3s; }
-        body { background-color: var(--bg-color); color: var(--text-color); padding-bottom: 60px; }
-        nav { background-color: var(--card-bg); padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--border-color); position: sticky; top: 0; z-index: 100; }
-        .brand { font-size: 22px; font-weight: bold; color: var(--accent-color); }
-        .container { max-width: 1000px; margin: 0 auto; padding: 0 15px; }
-        .category-tabs { display: flex; justify-content: center; gap: 10px; margin: 20px 0; }
-        .tab-btn { background-color: var(--card-bg); color: var(--text-color); border: 1px solid var(--border-color); padding: 8px 16px; border-radius: 20px; cursor: pointer; font-weight: bold; font-size: 14px; }
-        .tab-btn.active { background-color: var(--accent-color); color: white; border-color: var(--accent-color); }
-        .products-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; }
-        .product-card { background-color: var(--card-bg); border-radius: 12px; overflow: hidden; border: 1px solid var(--border-color); position: relative; }
-        .product-img { width: 100%; height: 180px; object-fit: cover; }
-        .product-info { padding: 15px; }
-        .product-title { font-size: 18px; margin-bottom: 8px; }
-        .product-price { color: var(--success-color); font-weight: bold; font-size: 16px; margin-bottom: 6px; }
-        .rating-stars { color: #f59e0b; margin-bottom: 12px; cursor: pointer; font-size: 14px; }
-        .countdown-badge { position: absolute; top: 10px; right: 10px; background: rgba(239, 68, 68, 0.9); padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; color: white; }
-        .btn { padding: 8px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 13px; }
-        .btn-primary { background-color: var(--accent-color); color: white; }
-        .btn-preorder { background-color: #f59e0b; color: white; }
-        .btn-whatsapp { background-color: #25d366; color: white; }
-        .btn-info { background-color: #64748b; color: white; }
-        .btn-share { background-color: #a855f7; color: white; }
-        .btn-success { background-color: var(--success-color); color: white; }
-        .form-control { width: 100%; padding: 12px; background-color: var(--card-bg); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-color); font-size: 16px; }
-        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.6); justify-content: center; align-items: center; z-index: 200; }
-        .modal-content { background-color: var(--card-bg); padding: 20px; border-radius: 12px; width: 90%; max-width: 400px; border: 1px solid var(--border-color); }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body { background: var(--bg); color: var(--text); min-height: 100vh; padding: 1rem; padding-bottom: 80px; }
+
+        header { text-align: center; padding: 2rem 1rem; background: var(--card); border-radius: 12px; margin-bottom: 1.5rem; border: 1px solid #334155; }
+        header h1 { color: var(--accent); font-size: 2rem; margin-bottom: 0.5rem; }
+        header p { color: #94a3b8; }
+
+        /* شبكة المنتجات */
+        .products-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.5rem; }
+        .product-card { background: var(--card); border: 1px solid #334155; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; transition: 0.3s; }
+        .product-card img { width: 100%; height: 220px; object-fit: cover; background: #0f172a; }
+        .product-details { padding: 1rem; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+        .product-title { font-size: 1.2rem; margin-bottom: 0.5rem; color: #fff; }
+        .product-desc { font-size: 0.9rem; color: #94a3b8; margin-bottom: 1rem; line-height: 1.4; }
+        .product-price { font-size: 1.3rem; color: var(--accent); font-weight: bold; margin-bottom: 1rem; }
+        .btn-buy { width: 100%; padding: 12px; background: var(--accent); border: none; border-radius: 8px; color: var(--bg); font-weight: bold; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+
+        /* نافذة الشراء (المنبثقة) */
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.8); justify-content: center; align-items: center; z-index: 1000; padding: 1rem; }
+        .modal-content { background: var(--card); border: 1px solid #334155; padding: 1.5rem; border-radius: 16px; width: 100%; max-width: 500px; max-height: 90vh; overflow-y: auto; }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 1px solid #334155; padding-bottom: 0.5rem; }
+        .modal-close { font-size: 1.5rem; cursor: pointer; color: #94a3b8; }
+        
+        .form-group { margin-bottom: 1.2rem; }
+        .form-group label { display: block; margin-bottom: 0.5rem; font-size: 0.9rem; color: #94a3b8; }
+        .form-group input, .form-group textarea { width: 100%; padding: 12px; background: #0f172a; border: 1px solid #334155; border-radius: 8px; color: white; outline: none; }
+
+        /* قسم كود الخصم المتطور */
+        .coupon-box { display: flex; gap: 8px; margin-top: 5px; }
+        .coupon-btn { padding: 0 15px; background: var(--accent); border: none; border-radius: 8px; color: var(--bg); font-weight: bold; cursor: pointer; }
+        
+        .summary-box { background: #0f172a; padding: 1rem; border-radius: 8px; margin-top: 1rem; border: 1px solid #334155; }
+        .summary-line { display: flex; justify-content: space-between; margin-bottom: 0.5rem; font-size: 0.95rem; }
+        
+        .btn-submit { width: 100%; padding: 14px; background: var(--green); border: none; border-radius: 8px; color: white; font-weight: bold; font-size: 1.1rem; cursor: pointer; margin-top: 1rem; }
     </style>
 </head>
 <body>
-    <nav>
-        <div class="brand">🛍️ متجر المنتجات الأونلاين</div>
-        <button class="btn" id="theme-btn" style="background-color:var(--border-color); color:var(--text-color);" onclick="toggleTheme()">☀️ الوضع الفاتح</button>
-    </nav>
-    <div class="container">
-        <div style="max-width: 500px; margin: 20px auto 0 auto;">
-            <input type="text" class="form-control" placeholder="🔍 ابحث عن منتج بالاسم..." oninput="searchProducts(this.value)">
+
+    <header>
+        <h1>متجر كينج مصر الشامل</h1>
+        <p>أهلاً بك في متجرنا! تصفح المنتجات واطلب فوراً وسيصلك المندوب أينما كنت</p>
+    </header>
+
+    <main class="container">
+        <div class="products-grid" id="products-grid">
+            <p style="text-align: center; grid-column: 1/-1; color: #94a3b8;">جاري تحميل المنتجات الرائعة حالياً...</p>
         </div>
-        <div class="category-tabs">
-            <button class="tab-btn active" onclick="filterByCategory('all')">الكل ✨</button>
-            <button class="tab-btn" onclick="filterByCategory('normal')">متوفر بالمخزن 📦</button>
-            <button class="tab-btn" onclick="filterByCategory('preorder')">حجز مسبق 📅</button>
-        </div>
-        <div class="products-grid" id="customer-products"></div>
-    </div>
-    <!-- نافذة التفاصيل والمودال بقيت كما هي -->
-    <div id="details-modal" class="modal">
+    </main>
+
+    <div class="modal" id="order-modal">
         <div class="modal-content">
-            <h3 id="details-title" style="color: var(--accent-color); margin-bottom: 10px;"></h3>
-            <h4 id="details-price" style="color: var(--success-color); margin-bottom: 15px;"></h4>
-            <p id="details-desc" style="color: var(--text-muted); line-height: 1.5; font-size: 15px; margin-bottom: 20px;"></p>
-            <button class="btn" style="background-color: #475569; color: white; width: 100%;" onclick="closeDetailsModal()">إغلاق</button>
-        </div>
-    </div>
-    <div id="buy-modal" class="modal">
-        <div class="modal-content">
-            <h3 id="modal-product-title" style="margin-bottom: 15px;">تأكيد الطلب</h3>
-            <div style="margin-bottom: 12px;"><input type="text" id="buyer-name" class="form-control" placeholder="الاسم بالكامل"></div>
-            <div style="margin-bottom: 12px;"><input type="tel" id="buyer-phone" class="form-control" placeholder="رقم الهاتف"></div>
-            <div style="margin-bottom: 12px;"><textarea id="buyer-address" class="form-control" placeholder="العنوان بالتفصيل" style="height: 85px; resize: none; font-size: 14px;"></textarea></div>
-            <div style="display: flex; gap: 10px; margin-top: 20px;">
-                <button class="btn btn-success" id="submit-order-btn" onclick="submitOrder()">تأكيد الشراء</button>
-                <button class="btn" style="background-color: #475569; color: white;" onclick="closeModal()">إلغاء</button>
+            <div class="modal-header">
+                <h3 id="modal-product-name">إتمام طلب المنتج</h3>
+                <span class="modal-close" onclick="closeModal()">&times;</span>
             </div>
+            
+            <div class="form-group">
+                <label>اسمك بالكامل</label>
+                <input type="text" id="c-name" placeholder="ادخل اسمك لسرعة التوصيل">
+            </div>
+            <div class="form-group">
+                <label>رقم الموبايل</label>
+                <input type="tel" id="c-phone" placeholder="رقم شغال لمتابعة المندوب">
+            </div>
+            <div class="form-group">
+                <label>عنوان التوصيل بالتفصيل</label>
+                <textarea id="c-address" rows="2" placeholder="المحافظة، المدينة، اسم الشارع، أو علامة مميزة"></textarea>
+            </div>
+
+            <div class="form-group">
+                <label>هل لديك كود خصم؟</label>
+                <div class="coupon-box">
+                    <input type="text" id="c-coupon" placeholder="مثال: KING20" style="text-transform: uppercase;">
+                    <button class="coupon-btn" onclick="checkCoupon()">تفعيل</button>
+                </div>
+                <p id="coupon-msg" style="font-size: 0.85rem; margin-top: 5px; color: #94a3b8;"></p>
+            </div>
+
+            <div class="summary-box">
+                <div class="summary-line">
+                    <span>سعر المنتج الأصلي:</span>
+                    <span id="base-price">0 EGP</span>
+                </div>
+                <div class="summary-line" style="color: var(--green);">
+                    <span>قيمة الخصم:</span>
+                    <span id="discount-amount">0 EGP</span>
+                </div>
+                <hr style="border-color: #334155; margin: 0.5rem 0;">
+                <div class="summary-line" style="font-size: 1.1rem; font-weight: bold; color: var(--accent);">
+                    <span>الإجمالي النهائي المطلوب:</span>
+                    <span id="final-price">0 EGP</span>
+                </div>
+            </div>
+
+            <button class="btn-submit" onclick="submitOrder()">تأكيد الطلب وإرساله فوراً</button>
         </div>
     </div>
+
+    <script>
+        // رابط قاعدة البيانات الخاص بك والمربوط بالأدمن
+        const dbURL = "https://my-super-store-dd413-default-rtdb.firebaseio.com/";
+        
+        let currentProduct = null;
+        let discountPercent = 0;
+
+        // 1️⃣ جلب وعرض المنتجات لايف (إذا مسحت من الأدمن يختفي هنا فوراً)
+        function loadStoreProducts() {
+            fetch(`${dbURL}products.json`)
+            .then(res => res.json())
+            .then(data => {
+                const grid = document.getElementById('products-grid');
+                grid.innerHTML = '';
+                
+                // التوجيه الدستوري: المتجر فارغ تماماً حتى يقوم الأدمن برفع السلع
+                if(!data) { 
+                    grid.innerHTML = '<p style="text-align: center; grid-column: 1/-1; color: #94a3b8; font-size: 1.1rem; padding: 2rem;">المتجر فارغ حالياً، انتظر حتى يقوم المسؤول بإضافة المنتجات الجديدة!</p>'; 
+                    return; 
+                }
+
+                for(let id in data) {
+                    grid.innerHTML += `
+                        <div class="product-card">
+                            <img src="${data[id].image}" alt="${data[id].name}">
+                            <div class="product-details">
+                                <div>
+                                    <h3 class="product-title">${data[id].name}</h3>
+                                    <p class="product-desc">${data[id].description || 'لا يوجد وصف إضافي'}</p>
+                                </div>
+                                <div>
+                                    <div class="product-price">${data[id].price}</div>
+                                    <button class="btn-buy" onclick="openOrderModal('${id}', '${data[id].name}', '${data[id].price}')">
+                                        <i class="fa-solid fa-basket-shopping"></i> اطلب الآن
+                                    </button>
+                                </div>
+                            </div>
+                        </div>`;
+                }
+            }).catch(() => {
+                document.getElementById('products-grid').innerHTML = '<p style="text-align: center; grid-column: 1/-1; color: var(--red);">حدث خطأ في تحميل السلع.</p>';
+            });
+        }
+
+        // 2️⃣ فتح نافذة الشراء وحساب الفاتورة اولیه
+        function openOrderModal(id, name, price) {
+            currentProduct = { id, name, price: parseFloat(price) };
+            discountPercent = 0;
+            document.getElementById('c-coupon').value = '';
+            document.getElementById('coupon-msg').innerText = '';
+            
+            document.getElementById('modal-product-name').innerText = `طلب منتج: ${name}`;
+            document.getElementById('order-modal').style.display = 'flex';
+            
+            calculateBill();
+        }
+
+        function closeModal() {
+            document.getElementById('order-modal').style.display = 'none';
+        }
+
+        // 3️⃣ فحص وتفعيل كود الخصم من الفايربيس
+        function checkCoupon() {
+            const code = document.getElementById('c-coupon').value.toUpperCase().trim();
+            const msg = document.getElementById('coupon-msg');
+
+            if(!code) { msg.innerText = "اكتب الكود أولاً!"; msg.style.color = var(--red); return; }
+
+            fetch(`${dbURL}discounts/${code}.json`)
+            .then(res => res.json())
+            .then(data => {
+                if(data && data.percentage) {
+                    discountPercent = parseInt(data.percentage);
+                    msg.innerText = `تم تطبيق الكود بنجاح! خصم بقيمة ${discountPercent}%`;
+                    msg.style.color = "var(--green)";
+                    calculateBill();
+                } else {
+                    discountPercent = 0;
+                    msg.innerText = "كود الخصم غير صحيح أو انتهى.";
+                    msg.style.color = "var(--red)";
+                    calculateBill();
+                }
+            }).catch(() => {
+                msg.innerText = "خطأ في الاتصال بالخادم.";
+            });
+        }
+
+        // 4️⃣ دالة حساب الفاتورة الإجمالية بالجنيه المصري
+        function calculateBill() {
+            if(!currentProduct) return;
+            const base = currentProduct.price;
+            const discountVal = base * (discountPercent / 100);
+            const final = base - discountVal;
+
+            document.getElementById('base-price').innerText = `${base.toFixed(2)} EGP`;
+            document.getElementById('discount-amount').innerText = `${discountVal.toFixed(2)} EGP`;
+            document.getElementById('final-price').innerText = `${final.toFixed(2)} EGP`;
+        }
+
+        // 5️⃣ إرسال الطلب لايف للأدمن بانل في الفايربيس
+        function submitOrder() {
+            const name = document.getElementById('c-name').value.trim();
+            const phone = document.getElementById('c-phone').value.trim();
+            const address = document.getElementById('c-address').value.trim();
+
+            if(!name || !phone || !address) {
+                alert('من فضلك املأ الاسم والموبايل والعنوان بالكامل لشحن طلبك!');
+                return;
+            }
+
+            const base = currentProduct.price;
+            const final = base - (base * (discountPercent / 100));
+
+            const orderData = {
+                customerName: name,
+                customerPhone: phone,
+                customerAddress: address,
+                productName: currentProduct.name,
+                totalPrice: `${final.toFixed(2)} EGP`,
+                timestamp: new Date().toISOString()
+            };
+
+            fetch(`${dbURL}orders.json`, {
+                method: 'POST',
+                body: JSON.stringify(orderData)
+            })
+            .then(res => res.json())
+            .then(() => {
+                alert('يا كينج تم إرسال طلبك بنجاح! المندوب هيكلمك في أقرب وقت لتأكيد الشحن.');
+                closeModal();
+                // إعادة تصفير المدخلات
+                document.getElementById('c-name').value = '';
+                document.getElementById('c-phone').value = '';
+                document.getElementById('c-address').value = '';
+            }).catch(() => alert('عفواً، فشل إرسال الطلب. حاول مرة أخرى.'));
+        }
+
+        // تشغيل الجلب التلقائي فور فتح الصفحة وكل 10 ثوانٍ لمزامنة الحذف الفوري
+        loadStoreProducts();
+        setInterval(loadStoreProducts, 10000);
+    </script>
 </body>
 </html>
